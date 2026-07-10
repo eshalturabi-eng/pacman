@@ -56,10 +56,10 @@ loseSoundStart = 0
 oppositeDirections = {"U":"D", "R":"L", "D":"U", "L":"R"}
 
 def outBoundsCheck(row, col):
-    if row < 0  or row > len(board) or col < 0 or col >= len(board):
+    if row < 0  or row >= len(board) or col < 0 or col >= len(board[0]):
         return True
     #  door cells                          empty cols (L) or empty cols (R),    empty rows (top)  or empty rows (bottom),  empty space (top/bottom),   enemy spawn box 
-    if (row == 15 and 11 <= col <= 17) or ((0 <= col <= 4 or 23 <= col <= 27) and (13 <= row <= 15 or 19 <= row <= 21)) or row in boundRows or (11 <= col <= 17 and 16 <= row <= 18) or 30 < col < 0 or 28 < row < 0:
+    if (row == 15 and 11 <= col <= 17) or ((0 <= col <= 4 or 23 <= col <= 27) and (13 <= row <= 15 or 19 <= row <= 21)) or row in boundRows or (11 <= col <= 17 and 16 <= row <= 18):
         return True
     else:
         return False
@@ -98,17 +98,19 @@ class Player():
         self.fruitTime = 300
         self.out = False
 
+        self.powerSound = pygame.mixer.Sound('pacman_powerup.wav')
+        self.powerSound.set_volume(0)#(0.25)
+        self.fruitSound = pygame.mixer.Sound('pacman_fruit.wav')
+        self.fruitSound.set_volume(0)#(0.4)
+        self.wakaSound = pygame.mixer.Sound('pacman_waka.wav')
+        self.wakaSound.set_volume(0)#(0.2)
 
         self.width, self.height = self.image.get_size()
 
     def move(self):
         global power, pellets
-
-        wakaSound = pygame.mixer.Sound('pacman_waka.wav')
-        wakaSound.set_volume(0.2)
-
         if self.x%20 == 0 and self.y%20 == 0 and self.direction != "":
-            wakaSound.play()
+            self.wakaSound.play()
         # map edges
         if self.fruit == True:
             if self.col <= 0:
@@ -212,14 +214,12 @@ class Player():
             board[self.row][self.col] = 0
             
         # powerup effect
-        powerSound = pygame.mixer.Sound('pacman_powerup.wav')
-        powerSound.set_volume(0.25)
         if self.x % 4 == 0 and self.y % 4 == 0:
             if not self.out and board[self.row][self.col] == 3:
                 board[self.row][self.col] = 0
                 if self.fruit == False and power == False:
                     power = True
-                    powerSound.play()
+                    self.powerSound.play()
                     self.targetRow = self.row
                     self.targetCol = self.col
                     self.points += 5
@@ -237,14 +237,12 @@ class Player():
             self.speed = 2
             
         # fruit effect
-        fruitSound = pygame.mixer.Sound('pacman_fruit.wav')
-        fruitSound.set_volume(0.4)
         if not self.out and board[self.row][self.col] == 4:
             board[self.row][self.col] = 0
             self.points += 1
             if power == False and self.fruit == False:
                 self.fruit = True
-                fruitSound.play()
+                self.fruitSound.play()
                 
         if self.fruit == True:
             self.fruitTime -= 1
@@ -299,34 +297,45 @@ class Enemy():
         self.debug = False
         self.lastDirection = None
         self.direction = None
+        self.enemySound = pygame.mixer.Sound('pacman_enemy.wav')
+        self.enemySound.set_volume(0)#(0.4)
+        self.exiting = False
         
         
     def pathUpdate(self, target_pos, start = None):
         if not start:
             start = (self.y // height, self.x // width)
         end = target_pos
-        self.path = astar(board, start, end)
-        self.pathNext = 1
+        path = astar(board, start, end)
+        if path:
+            self.path = path
+            self.pathNext = 1
+        else:
+            self.path = []
+            self.pathNext = 0
+            #print(start, end, board[start[0]][start[1]])
         if self.debug:
             print(self.path)
     def move(self):
         global power
         self.row = self.y // height
         self.col = self.x // width
+
         #spawn : if in spawn box:
         if 19 >= self.row >= 16:
             if 16 >= self.col >= 11:
                 if self.row >= 14:
                     self.timer -= 1
                     if self.timer <= 0:
+                        self.exiting = True
                         self.y -= self.speed
-
         #door
         if self.col == 14 or self.col == 13:
             if self.row == 16:
                 board[self.row - 1][self.col] = 0
-            if self.row == 14:
+            if self.row == 14 and self.exiting:
                 board[self.row + 1][self.col] = 2
+                self.exiting = False
         
         #movement to follow path
         if self.path and self.pathNext < len(self.path):
@@ -352,7 +361,8 @@ class Enemy():
                 self.pathNext += 1
         #getting out of portals
         if self.row == 17 and (self.col == 0 or self.col == 27):
-            self.direction = oppositeDirections[self.direction]
+            if self.direction in oppositeDirections:
+                self.direction = oppositeDirections[self.direction]
 
     def draw(self):
         self.spawnTime = 20
@@ -375,9 +385,7 @@ class Enemy():
                         self.path = []
                         self.pathNext = 0
                 if power == True:
-                    enemySound = pygame.mixer.Sound('pacman_enemy.wav')
-                    enemySound.set_volume(0.4)
-                    enemySound.play()
+                    self.enemySound.play()
                     player.points += 10
                     (self.x, self.y) = (260, 340)
                     self.path = []
@@ -398,6 +406,7 @@ class Fruit():
         screen.blit(self.image, (x, y))
     def randomPos(self):
         global board, pellets
+        self.positions = []
         if pellets <= 240 or player.lives < 3:
             for row in range(len(board)):
                 for column in range(len(board[row])):
@@ -447,7 +456,7 @@ def drawBoard():
                 
     if status == "win": # victory / level-up
         winSound = pygame.mixer.Sound('pacman_win.wav')
-        winSound.set_volume(0.4)
+        winSound.set_volume(0)#(0.4)
         if time.time() > winSoundStart + 20:
             winSound.play()
             winSoundStart = time.time()
@@ -459,7 +468,7 @@ def drawBoard():
 
     if status == "loss": # lose / restart menu
         loseSound = pygame.mixer.Sound('pacman_loss.wav')
-        loseSound.set_volume(0.4)
+        loseSound.set_volume(0)#(0.4)
         if time.time() > loseSoundStart + 20:
             loseSound.play()
             loseSoundStart = time.time()
@@ -524,7 +533,7 @@ def mainMenu():
     screen.blit(menuText2, (145, 280))
     
     menuSound = pygame.mixer.Sound('pacman_start.wav')
-    menuSound.set_volume(0.4)
+    menuSound.set_volume(0)#(0.4)
     if time.time() > menuSoundStart + 20:
         menuSound.play()
         menuSoundStart = time.time()
@@ -535,36 +544,7 @@ def mainMenu():
         buttonTouch = True
     else:
         buttonTouch = False
-
-def targetMove(row, col, targetStatus, enemy):
-    global target, targetStatus1, targetStatus2, targetStatus3, targetStatus4
-    
-    targetStatus = outBoundsCheck(row, col) #returns if target is out (status = True)
-    while targetStatus == True or col < 0 or col > 27 or row < 0 or row > 35 or board[row][col] == 2:
-        if enemy.row > player.row:
-            row += 1
-        if enemy.col > player.col:
-            col += 1
-        if enemy.row < player.row:
-            row -= 1
-        if enemy.col < player.col:
-            col -= 1
-        if enemy.col == player.col:
-            # HANDLE
-        targetStatus = outBoundsCheck(row, col)
-        target = (row,col)
-    # move closer to enemy until valid square
-    else:
-        if col < 0 or col > 27 or row < 0 or row > 35 or board[row][col] == 2:
-            if player.direction == "U":
-                row -= 1
-            if player.direction == "R":
-                col += 1
-            if player.direction == "D":
-                row += 1
-            if player.direction == "L":
-                col -= 1
-        target = (row, col)
+        
 def getOpenSpaces(row, col):
     openSpaces = []
     if not outBoundsCheck(row, col):
@@ -578,6 +558,41 @@ def getOpenSpaces(row, col):
             openSpaces.append("R")
     return openSpaces
 
+def targetMove(row, col, targetStatus, enemy):
+    global target, targetStatus1, targetStatus2, targetStatus3, targetStatus4
+    direct = ""
+    targetStatus = outBoundsCheck(row, col) #returns if target is out (status = True)
+    while targetStatus == True or board[row][col] == 2 or direct:
+        if enemy.row > row or direct == "U":
+            row += 1
+        if enemy.col > col or direct == "R":
+            col += 1
+        if enemy.row < row or direct == "D":
+            row -= 1
+        if enemy.col < col or direct == "L":
+            col -= 1
+        if enemy.col == col and enemy.row == row:
+            openSpaces = random.choice(getOpenSpaces(enemy.row, enemy.col))
+            if openSpaces:
+                direct = openSpaces
+            else:
+                direct = ""
+        if not targetStatus and board[row][col] != 2:
+            direct = ""
+        targetStatus = outBoundsCheck(row, col)
+    # move closer to enemy until valid square
+    else:
+        if col < 0 or col > 27 or row < 0 or row > 35 or board[row][col] == 2:
+            if enemy.direction == "U":
+                row -= 1
+            if enemy.direction == "R":
+                col += 1
+            if enemy.direction == "D":
+                row += 1
+            if enemy.direction == "L":
+                col -= 1
+    target = (row, col)
+
 def atIntersection(row, col):
     if len(getOpenSpaces(row, col)) >= 3:
         return True
@@ -586,6 +601,7 @@ def nearestIntersection(enemy):
     target = (enemy.y//20, enemy.x//20)
     (target_row, target_col) = target
     openSpaces = getOpenSpaces(target_row, target_col)
+    targetDirection = ""
     if len(openSpaces) > 1:
         if enemy.lastDirection:
             if oppositeDirections[enemy.lastDirection] in openSpaces:
@@ -600,9 +616,7 @@ def nearestIntersection(enemy):
                 openSpaces.remove("U")
             if player.row > target_row and "D" in openSpaces:
                 openSpaces.remove("D")
-        direction = random.choice(openSpaces) # overall direction
-        targetDirection = direction # direction of moving target
-        enemy.direction = direction
+        enemy.direction = targetDirection = random.choice(openSpaces) # direction of moving target
         if targetDirection == "U":
             target = (target_row - 1, target_col)
         elif targetDirection == "D":
@@ -611,46 +625,47 @@ def nearestIntersection(enemy):
             target = (target_row, target_col - 1)
         elif targetDirection == "R":
             target = (target_row, target_col + 1)
+    else:
+        return (target_row, target_col), enemy.lastDirection or "U"
+
+    def moveAway(targetDirection): # handles L intersections
+        openSpaces = getOpenSpaces(target_row, target_col)
+        if oppositeDirections[targetDirection] in openSpaces and len(openSpaces) > 1:
+            openSpaces.remove(oppositeDirections[targetDirection])
+        targetDirection = random.choice(openSpaces)
     while True:
         if targetDirection == "U":
+            if outBoundsCheck(target_row-1, target_col):
+                break # can't go further this way — bail with current target_row/col
             target_row -= 1
-            if not outBoundsCheck(target_row, target_col):
                 # handles L intersections while moving target to nearest intersection
-                if board[target_row-1][target_col] == 2:
-                    openSpaces = getOpenSpaces(target_row, target_col)
-                    if oppositeDirections[direction] in openSpaces and len(openSpaces) > 1:
-                        openSpaces.remove(oppositeDirections[direction])
-                    targetDirection = random.choice(openSpaces)
+                # "cant move further, and this isn't an intersection"
+            if board[target_row-1][target_col] == 2: # already confirmed inbounds above
+                moveAway(targetDirection)
         elif targetDirection == "D":
+            if outBoundsCheck(target_row+1, target_col):
+                break
             target_row += 1
-            if not outBoundsCheck(target_row, target_col):
-                if board[target_row+1][target_col] == 2:
-                    openSpaces = getOpenSpaces(target_row, target_col)
-                    if oppositeDirections[direction] in openSpaces and len(openSpaces) > 1:
-                        openSpaces.remove(oppositeDirections[direction])
-                    targetDirection = random.choice(openSpaces)
+            if board[target_row+1][target_col] == 2:
+                moveAway(targetDirection)
         elif targetDirection == "R":
+            if outBoundsCheck(target_row, target_col+1):
+                break
             target_col += 1
-            if not outBoundsCheck(target_row, target_col):
-                if board[target_row][target_col+1] == 2:
-                    openSpaces = getOpenSpaces(target_row, target_col)
-                    if oppositeDirections[direction] in openSpaces and len(openSpaces) > 1:
-                        openSpaces.remove(oppositeDirections[direction])
-                    targetDirection = random.choice(openSpaces)
+            if board[target_row][target_col+1] == 2:
+                moveAway(targetDirection)
         elif targetDirection == "L":
+            if outBoundsCheck(target_row, target_col-1):
+                break
             target_col -= 1
-            if not outBoundsCheck(target_row, target_col):
-                if board[target_row][target_col-1] == 2:
-                    openSpaces = getOpenSpaces(target_row, target_col)
-                    if oppositeDirections[direction] in openSpaces and len(openSpaces) > 1:
-                        openSpaces.remove(oppositeDirections[direction])
-                    targetDirection = random.choice(openSpaces)
+            if board[target_row][target_col-1] == 2:
+                moveAway(targetDirection)
         if atIntersection(target_row, target_col):
             break
     target = (target_row,target_col)
-    return target, direction
+    return target, targetDirection
     
-    
+clock = pygame.time.Clock()
 run = True
 while run:
 
@@ -793,7 +808,7 @@ while run:
                 enemy3.move()
                 
                 if enemy3.x % 20 == 0 and enemy3.y % 20 == 0:
-                    if (enemy3.col == (enemy2.col or enemy1.col)) and (enemy3.row == (enemy2.row or enemy1.row)):
+                    if enemy3.col in (enemy2.col, enemy1.col) and enemy3.row in (enemy2.row, enemy1.row):
                         enemy3.speed = 0
                     else:
                         enemy3.speed = enemySpeed
@@ -814,6 +829,7 @@ while run:
                     enemy3.pathUpdate(target)
                     
             enemy3.collisions(player)
+            
         if level > 2:
             enemy4.draw()
             moveTime4 -= 1
@@ -821,7 +837,7 @@ while run:
                 moveTime4 = 0
                 enemy4.move()
                 if enemy4.x%20==0 and enemy4.y%20==0:
-                    if (enemy4.col == (enemy3.col or enemy2.col or enemy1.col)) and (enemy4.row == (enemy3.row or enemy2.row or enemy1.row)):
+                    if enemy4.col in (enemy3.col, enemy2.col, enemy1.col) and enemy4.row in (enemy3.row, enemy2.row, enemy1.row):
                         enemy4.speed = 0
                     else:
                         enemy4.speed = enemySpeed
@@ -846,20 +862,16 @@ while run:
                         target_row, target_col = target
                         targetMove(target_row, target_col, targetStatus4, enemy4)
                     enemy4.pathUpdate(target)
+            enemy4.collisions(player)
             
         enemy1.draw()
         enemy2.draw()
         enemy1.collisions(player)
         enemy2.collisions(player)
-        enemy4.collisions(player)
         fruit.randomPos()
-
-    
-    clock = pygame.time.Clock()
     clock.tick(FPS)
     pygame.display.update()
     
 
 pygame.quit()
     
-
