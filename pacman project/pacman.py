@@ -1,7 +1,3 @@
-# watch out for problems b/c of bandaid (enemy skipping steps to solve enemy3 missing door) --> has gotten stuck once
-# test and debug: crashing (infinite loop in targetMove; claude)
-# introduce app
-
 import pygame
 from pacman_board import board, resetBoard
 from pacman_anim import *
