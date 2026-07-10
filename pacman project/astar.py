@@ -71,3 +71,4 @@ def astar(maze, start, end):
                 continue
             # add the child to the open list
             open_list.append(child)
+    return None
