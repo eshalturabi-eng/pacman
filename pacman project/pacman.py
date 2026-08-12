@@ -38,7 +38,8 @@ power = False
 FPS = 60
 
 boundRows = [0, 1, 2, 34, 35]
-boundCols = [0, 27]
+spaceCols = [0, 1, 2, 3, 4, 23, 24, 25, 26, 27]
+spaceRows = [13, 14, 15, 19, 20, 21]
 target = ()
 targetStatus1 = False
 targetStatus2 = False
@@ -52,10 +53,18 @@ loseSoundStart = 0
 oppositeDirections = {"U":"D", "R":"L", "D":"U", "L":"R"}
 
 def outBoundsCheck(row, col):
+    if board[row][col] == 5:
+        return True
     if row < 0  or row >= len(board) or col < 0 or col >= len(board[0]):
         return True
     #  door cells                          empty cols (L) or empty cols (R),    empty rows (top)  or empty rows (bottom),  empty space (top/bottom),   enemy spawn box 
-    if (row == 15 and 11 <= col <= 17) or ((0 <= col <= 4 or 23 <= col <= 27) and (13 <= row <= 15 or 19 <= row <= 21)) or row in boundRows or (11 <= col <= 17 and 16 <= row <= 18):
+    if (row == 15 and 13 <= col <= 14):
+        return True
+    if col in spaceCols and row in spaceRows: 
+        return True
+    if row in boundRows:
+        return True
+    if (11 <= col <= 16 and 16 <= row <= 18):
         return True
     else:
         return False
@@ -314,27 +323,25 @@ class Enemy():
             print(self.path)
     def move(self):
         global power
-        self.row = self.y // height
-        self.col = self.x // width
+        if self.y%20 ==0 and self.x %20 == 0:
+            self.row = self.y // height
+            self.col = self.x // width
 
         #spawn : if in spawn box:
-        if 19 >= self.row >= 16:
-            if 16 >= self.col >= 11:
-                if self.row >= 14:
-                    self.timer -= 1
-                    if self.timer <= 0:
-                        self.exiting = True
-                        self.y -= self.speed
-        #door
-        if self.col == 14 or self.col == 13:
-            if self.row == 16:
-                board[self.row - 1][self.col] = 0
-            if self.row == 14 and self.exiting:
-                board[self.row + 1][self.col] = 2
-                self.exiting = False
+        if 18 >= self.row >= 15 and 16 >= self.col >= 11:
+            self.timer -= 1
+            self.target = (14, 12)
+            if self.timer <= 0:
+                self.exiting = True
+                self.y -= self.speed
+            #door
+            if self.x %20 == 0 and self.y %20 == 0:
+                if self.col == 14 or self.col == 13:
+                    if self.row == 17 and self.exiting:
+                        board[self.row - 2][self.col] = 5
         
         #movement to follow path
-        if self.path and self.pathNext < len(self.path):
+        elif self.path and self.pathNext < len(self.path):
             row, col = self.path[self.pathNext]
             target_x = col * width
             target_y = row * height
@@ -355,6 +362,12 @@ class Enemy():
                 self.x = target_x
                 self.y = target_y
                 self.pathNext += 1
+        else:
+            self.pathUpdate(self.target)
+        if self.exiting:
+            if self.row == 14 and self.y %20 == 0:
+                board[self.row + 1][self.col] = 2
+                self.exiting = False
         #getting out of portals
         if self.row == 17 and (self.col == 0 or self.col == 27):
             if self.direction in oppositeDirections:
@@ -373,7 +386,7 @@ class Enemy():
                 if power == False:
                     if status == "play":
                         player.lives -= 1
-                        (self.x, self.y) = (260, 340)
+                        #(self.x, self.y) = (260, 340)
                         (player.x, player.y) = (20, 80)
                         player.direction = ""
                         player.nextDirection = ""
@@ -544,13 +557,14 @@ def mainMenu():
 def getOpenSpaces(row, col):
     openSpaces = []
     if not outBoundsCheck(row, col):
-        if board[row-1][col] != 2:
+        out = [2,5]
+        if row -1 >= 0 and not board[row-1][col] in out:
             openSpaces.append("U")
-        if board[row+1][col] != 2:
+        if row +1 < len(board) and not board[row+1][col] in out:
             openSpaces.append("D")
-        if board[row][col-1] != 2:
+        if col - 1 >= 0 and not board[row][col-1] in out:
             openSpaces.append("L")
-        if board[row][col+1] != 2:
+        if col +1 < len(board[0]) and not board[row][col+1] in out:
             openSpaces.append("R")
     return openSpaces
 
@@ -622,44 +636,58 @@ def nearestIntersection(enemy):
         elif targetDirection == "R":
             target = (target_row, target_col + 1)
     else:
-        return (target_row, target_col), enemy.lastDirection or "U"
+        print("No Space", openSpaces, target_row, target_col)
+        return (target_row, target_col), enemy.lastDirection or "U", enemy.lastDirection or "U"
+    print(enemy.direction, enemy.path)
 
     def moveAway(targetDirection): # handles L intersections
         openSpaces = getOpenSpaces(target_row, target_col)
         if oppositeDirections[targetDirection] in openSpaces and len(openSpaces) > 1:
             openSpaces.remove(oppositeDirections[targetDirection])
         targetDirection = random.choice(openSpaces)
-    while True:
-        if targetDirection == "U":
-            if outBoundsCheck(target_row-1, target_col):
-                break # can't go further this way — bail with current target_row/col
-            target_row -= 1
-                # handles L intersections while moving target to nearest intersection
-                # "cant move further, and this isn't an intersection"
-            if board[target_row-1][target_col] == 2: # already confirmed inbounds above
-                moveAway(targetDirection)
-        elif targetDirection == "D":
-            if outBoundsCheck(target_row+1, target_col):
+        return targetDirection
+    start_row, start_col = target_row, target_col
+    try:
+        
+        while True:
+            if atIntersection(target_row, target_col) and (target_row, target_col) != (start_row, start_col):
                 break
-            target_row += 1
-            if board[target_row+1][target_col] == 2:
-                moveAway(targetDirection)
-        elif targetDirection == "R":
-            if outBoundsCheck(target_row, target_col+1):
-                break
-            target_col += 1
-            if board[target_row][target_col+1] == 2:
-                moveAway(targetDirection)
-        elif targetDirection == "L":
-            if outBoundsCheck(target_row, target_col-1):
-                break
-            target_col -= 1
-            if board[target_row][target_col-1] == 2:
-                moveAway(targetDirection)
-        if atIntersection(target_row, target_col):
-            break
+            if targetDirection == "U":
+                if outBoundsCheck(target_row-1, target_col):
+                    break # can't go further this way — bail with current target_row/col
+                    # handles L intersections while moving target to nearest intersection
+                    # "cant move further, and this isn't an intersection"
+                if board[target_row-1][target_col] == 2: # already confirmed inbounds above
+                    targetDirection = moveAway(targetDirection)
+                else:
+                    target_row -= 1
+            elif targetDirection == "D":
+                if outBoundsCheck(target_row+1, target_col):
+                    break
+                if board[target_row+1][target_col] == 2:
+                    targetDirection = moveAway(targetDirection)
+                else:
+                    target_row += 1
+            elif targetDirection == "R":
+                if outBoundsCheck(target_row, target_col+1):
+                    break
+                if board[target_row][target_col+1] == 2:
+                    targetDirection = moveAway(targetDirection)
+                else:
+                    target_col += 1
+            elif targetDirection == "L":
+                if outBoundsCheck(target_row, target_col-1):
+                    break
+                if board[target_row][target_col-1] == 2:
+                    targetDirection = moveAway(targetDirection)
+                else:
+                    target_col -= 1
+    except Exception as e: 
+        print("Failed to find path")
+        print((start_row, start_col), (target_row, target_col), targetDirection, "error")
+        print (e)
     target = (target_row,target_col)
-    return target, targetDirection
+    return target, enemy.direction, targetDirection
     
 clock = pygame.time.Clock()
 run = True
@@ -669,6 +697,7 @@ while run:
         if event.type == pygame.QUIT:
             run = False
         if event.type == pygame.MOUSEBUTTONDOWN:
+            print(nearestIntersection(enemy1), enemy1.path, (enemy1.x, enemy1.y))
             if status != "play" and buttonTouch == True:
                 if status != "loss" and status != "end":
                     status = "play"
@@ -740,21 +769,26 @@ while run:
         if enemy1.x % 20 == 0 and enemy1.y % 20 == 0:
             if power == True:
                 current = enemy1.y // 20, enemy1.x // 20
-                if atIntersection(enemy1.y // 20, enemy1.x // 20) == True:
-                    target1, direction = nearestIntersection(enemy1)
-                    enemy1.lastDirection = direction
-                    enemy1.direction = direction
-                    start = [enemy1.y//20, enemy1.x//20]
-                    if direction == "U": 
-                        start[0] -= 1
-                    if direction == "D":
-                        start[0] += 1
-                    if direction == "R":
-                        start[1] += 1
-                    if direction == "L":
-                        start[1] -= 1
-                    current = start
-                    enemy1.pathUpdate(target1, current) #update at intersection and moved start = read 2x
+                if not enemy1.exiting:
+                    if atIntersection(enemy1.y // 20, enemy1.x // 20) == True:
+                        target1, direction, enemy1.lastDirection = nearestIntersection(enemy1)
+                        enemy1.direction = direction
+                        start = [enemy1.y//20, enemy1.x//20]
+                        enemy1.pathNext = 1
+                        out = [2,5]
+                        print(start, direction)
+                        if enemy1.x % 20 == 0 and enemy1.y % 20 == 0:
+                            if direction == "U" and not board[enemy1.row-1][enemy1.col] in out and board[enemy1.row-1][enemy1.col] >= 0: 
+                                start[0] -= 1
+                            if direction == "D" and not board[enemy1.row+1][enemy1.col] in out and board[enemy1.row+1][enemy1.col] < len(board):
+                                start[0] += 1
+                            if direction == "R" and not board[enemy1.row][enemy1.col+1] in out and board[enemy1.row][enemy1.col+1] < len(board[0]):
+                                start[1] += 1
+                            if direction == "L" and not board[enemy1.row][enemy1.col-1] in out and board[enemy1.row][enemy1.col-1] >= 0:
+                                start[1] -= 1
+                        print("after", start)
+                        current = start
+                        enemy1.pathUpdate(target1, current) #update at intersection and moved start = read 2x
                     
             elif player.fruit == True:
                 targetMove(player.row, player.col, targetStatus1, enemy1)
@@ -774,12 +808,32 @@ while run:
             else:
                 enemy2.speed = enemySpeed
             if power == True:
-                target_row = len(board) - 1 - player.targetRow
+                current = enemy2.y // 20, enemy2.x // 20
+                if not enemy2.exiting:
+                    if atIntersection(enemy2.y // 20, enemy2.x // 20) == True:
+                        target2, direction, enemy2.lastDirection = nearestIntersection(enemy2)
+                        enemy2.direction = direction
+                        start = [enemy2.y//20, enemy2.x//20]
+                        enemy2.pathNext = 1
+                        out = [2,5]
+                        if enemy2.x % 20 == 0 and enemy2.y % 20 == 0:
+                            if direction == "U" and enemy2.row-1 >= 0 and not board[enemy2.row-1][enemy2.col] in out: 
+                                start[0] -= 1
+                            if direction == "D" and enemy2.row+1 < len(board) and not board[enemy2.row+1][enemy2.col] in out:
+                                start[0] += 1
+                            if direction == "R" and enemy2.col+1 < len(board[0]) and not board[enemy2.row][enemy2.col+1] in out:
+                                start[1] += 1
+                            if direction == "L" and enemy2.col-1 >= 0 and not board[enemy2.row][enemy2.col-1] in out:
+                                start[1] -= 1
+                        current = start
+                        enemy2.pathUpdate(target2, current)
+                '''target_row = len(board) - 1 - player.targetRow
                 target_col = len(board[0]) - 1 - player.targetCol
                 target = (target_row, target_col)
-                targetMove(target_row, target_col, targetStatus2, enemy2)
+                targetMove(target_row, target_col, targetStatus2, enemy2)'''
             elif player.fruit == True:
                 targetMove(player.row, player.col, targetStatus2, enemy2)
+                enemy2.pathUpdate(target)
             else:
                 if player.direction != "":
                     if player.direction == "U":
@@ -793,8 +847,7 @@ while run:
                         
                     target_row, target_col = target
                     targetMove(target_row, target_col, targetStatus2, enemy2)
-            
-            enemy2.pathUpdate(target)
+                enemy2.pathUpdate(target)
             
         if level > 1:
             enemy3.draw()
@@ -809,20 +862,39 @@ while run:
                     else:
                         enemy3.speed = enemySpeed
                     if power == True:
-                        target_row = len(board) - 1 - player.targetRow
+                        current = enemy3.y // 20, enemy3.x // 20
+                        if not enemy3.exiting:
+                            if atIntersection(enemy3.y // 20, enemy3.x // 20) == True:
+                                target3, direction, enemy3.lastDirection = nearestIntersection(enemy3)
+                                enemy3.direction = direction
+                                start = [enemy3.y//20, enemy3.x//20]
+                                enemy3.pathNext = 1
+                                out = [2,5]
+                                if enemy3.x % 20 == 0 and enemy3.y % 20 == 0:
+                                    if direction == "U" and enemy3.row-1 >= 0 and not board[enemy3.row-1][enemy3.col] in out: 
+                                        start[0] -= 1
+                                    if direction == "D" and enemy3.row+1 < len(board)and not board[enemy3.row+1][enemy3.col] in out:
+                                        start[0] += 1
+                                    if direction == "R" and enemy3.col+1 < len(board[0]) and not board[enemy3.row][enemy3.col+1] in out:
+                                        start[1] += 1
+                                    if direction == "L" and enemy3.col-1 >= 0 and not board[enemy3.row][enemy3.col-1] in out:
+                                        start[1] -= 1
+                                current = start
+                                enemy3.pathUpdate(target3, current)
+                        '''target_row = len(board) - 1 - player.targetRow
                         target_col = len(board[0]) - 1 - player.targetCol
                         target = (target_row, target_col)
-                        targetMove(target_row, target_col, targetStatus3, enemy3)
+                        targetMove(target_row, target_col, targetStatus3, enemy3)'''
                     elif player.fruit == True:
                         targetMove(player.row, player.col, targetStatus3, enemy3)
+                        enemy3.pathUpdate(target)
                     else:
                         distanceX = player.col - enemy3.col
                         distanceY = player.row - enemy3.row
                         newTarget = (enemy3.row + (2*distanceY), enemy3.col + (2*distanceX))
                         target_row, target_col = newTarget
                         targetMove(target_row, target_col, targetStatus3, enemy3)
-                        
-                    enemy3.pathUpdate(target)
+                        enemy3.pathUpdate(target)
                     
             enemy3.collisions(player)
             
@@ -838,11 +910,31 @@ while run:
                     else:
                         enemy4.speed = enemySpeed
                     if power == True:
-                        target_row = len(board) - 1 - player.targetRow
+                        current = enemy4.y // 20, enemy4.x // 20
+                        if not enemy4.exiting:
+                            if atIntersection(enemy4.y // 20, enemy4.x // 20) == True:
+                                target4, direction, enemy4.lastDirection = nearestIntersection(enemy4)
+                                enemy4.direction = direction
+                                start = [enemy4.y//20, enemy4.x//20]
+                                enemy4.pathNext = 1
+                                out = [2,5]
+                                if enemy4.x % 20 == 0 and enemy4.y % 20 == 0:
+                                    if direction == "U" and enemy4.row-1 >= 0 and not board[enemy4.row-1][enemy4.col] in out: 
+                                        start[0] -= 1
+                                    if direction == "D" and enemy4.row+1 < len(board) and not board[enemy4.row+1][enemy4.col] in out:
+                                        start[0] += 1
+                                    if direction == "R" and enemy4.col+1 < len(board[0]) and not board[enemy4.row][enemy4.col+1] in out:
+                                        start[1] += 1
+                                    if direction == "L" and enemy4.col-1 >= 0 and not board[enemy4.row][enemy4.col-1] in out:
+                                        start[1] -= 1
+                                current = start
+                                enemy4.pathUpdate(target4, current)
+                        '''target_row = len(board) - 1 - player.targetRow
                         target_col = len(board[0]) - 1 - player.targetCol
                         target = (target_row, target_col)
-                        targetMove(target_row, target_col, targetStatus4, enemy4)
+                        targetMove(target_row, target_col, targetStatus4, enemy4)'''
                     else:
+                        enemy4.targets = []
                         for row in range(len(board)):
                             for column in range(len(board[row])):
                                 status4 = outBoundsCheck(row, column)
@@ -853,6 +945,7 @@ while run:
                             target4 = random.choice(enemy4.targets)
                             if target4 != (enemy4.row, enemy4.col):
                                 target = target4
+                            
                         else:
                             target = (player.row, player.col)
                         target_row, target_col = target
@@ -871,3 +964,4 @@ while run:
 
 pygame.quit()
     
+
